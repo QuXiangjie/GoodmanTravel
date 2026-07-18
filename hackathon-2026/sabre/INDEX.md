@@ -23,7 +23,7 @@ From `.env` at the repo root:
 
 ```
 SABRE_TOKEN=T1RLAQ…                              # 396 chars, bearer token, NOT a client secret
-SABRE_PCC=S5OM                                   # letter O, not zero
+SABRE_PCC=<4-char hackathon PCC>                 # letter O, not zero — real value in .env
 SABRE_BASE_URL=https://api.cert.platform.sabre.com
 ```
 
@@ -142,7 +142,7 @@ showcasing.
 
 - **PCC** (Pseudo City Code) — identifies *which travel agency office* you act as. Sets
   visible content, fares, ticketing rights; bookings land in that PCC's queue. Not a
-  secret; it's an account identifier. Ours: `S5OM`.
+  secret; it's an account identifier. Ours: `$SABRE_PCC`.
 - **CERT** — Sabre's test environment. Nothing here is a real booking.
 - **PNR** — Passenger Name Record, the reservation record.
 - **ATPCO / LCC** — ATPCO-filed fares vs low-cost-carrier content (different booking path).

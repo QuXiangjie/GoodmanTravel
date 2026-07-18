@@ -22,13 +22,13 @@ Step 2: Use the token in API calls" reduces to: copy token → send header.
 | Environment | **CERT / Test only** |
 | Token | pre-generated, in `.env` as `SABRE_TOKEN` (396 chars, starts `T1RLAQ`) |
 | Validity | **7 days from 13 July 2026** → expires ~**20 July 2026** |
-| PCC | **`S5OM`** — uppercase letter **O**, not zero |
+| PCC | **`$SABRE_PCC`** — uppercase letter **O**, not zero |
 | Base URL | `https://api.cert.platform.sabre.com` |
 | Sharing | Do not share outside the hackathon |
 
-⚠️ **PCC gotcha:** in the page's font `S5OM` and `S50M` are indistinguishable. The page
-explicitly calls this out. It is the **letter O**. Confirmed from the DOM text, not the
-rendered pixels.
+⚠️ **PCC gotcha:** the PCC's 3rd character is the **uppercase letter O**, not the digit zero.
+In the Dev Hub's font the two are indistinguishable, and the page explicitly calls this out.
+Confirmed from the DOM text, not the rendered pixels. Real value is in `.env` as `SABRE_PCC`.
 
 ## One token covers everything
 
@@ -72,5 +72,5 @@ There's also an agentic-skills flow: authenticate → discover skills → load a
 - **New to Sabre?** Start with the New to Sabre Product Collection, then follow its workflow links.
 - **Agentic workflows?** Use the Agentic API Product Collection and the Sabre MCP Server.
 - **Air + hotel in one project?** Yes — combine both, then add servicing/orchestration.
-- **Credentials needed?** Developer Hub account + API token + PCC `S5OM` in CERT.
+- **Credentials needed?** Developer Hub account + API token + PCC `$SABRE_PCC` in CERT.
 - **Stuck on setup/auth?** Ask a Sabre colleague in the room, or Discord.

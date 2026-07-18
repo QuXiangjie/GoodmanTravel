@@ -113,7 +113,114 @@ Agent 完全不知道输入是说的还是打的。好处:
 
 ---
 
-## 5. 关键时序:一次完整交互
+## 5. 语音通道:传输层架构
+
+来源:[How to Build Production-Ready Voice Agents](https://www.freecodecamp.org/news/how-to-build-production-ready-voice-agents/)(freeCodeCamp,vendor-neutral,文中直接点名 Vocal Bridge)。
+§4.2 说了"语音和文字走同一条路"这个**原则**;这一节说的是语音那一侧**具体怎么接**。
+
+### 5.1 拓扑:浏览器直连,后端只发 token
+
+```
+浏览器 ──WebRTC(音频)──→ Vocal Bridge (SFU)
+   │                              │
+   │ ①POST /api/voice-token       │ ②data channel: client_action
+   ▼                              ▼
+FastAPI ──────────────────────→ 前端(画地图/开链接)
+   (API key 只在这里)
+```
+
+音频**不经过我们的后端**。后端只做两件事:铸 token、跑工具。
+
+> ⚠️ **这和 §2 的分层图有冲突**,必须先定。§2 画的是 `POST /api/voice` webhook —— 语音文本回调到后端,后端再喂 agent。文章的模型是浏览器直连平台。
+> 两者的区别不是实现细节,是 agent 到底跑在谁家:
+> - **webhook 模型**:agent 是我们的(Claude Agent SDK),VB 只做 STT/TTS —— 预算闸门、session、工具全在我们手里。
+> - **直连模型**:agent 跑在 VB 那边(它自己的 LLM),我们只能挂工具 —— **`can_use_tool` 预算闸门就没了**,而那是 §4.1 里整个创意的心脏。
+>
+> 所以我们**要的是 webhook 模型**(VB 的 "AI agent integration mode",见 README)。§9 验证项 #2 就是在验这个。文章的传输层细节(重连、超时、熔断、client_action)两种模型都适用,下面照收。
+
+### 5.2 延迟预算
+
+| 端到端 | 体感 |
+|---|---|
+| < ~200ms | 瞬时 |
+| 300–500ms | 跟得上 |
+| > ~700ms | **坏了** |
+
+链路:麦克风采集 → 网络 RTT → STT → 推理 → **工具调用** → TTS → 播放缓冲。
+
+我们唯一能大幅压的是"工具调用"这一段 —— Sabre 搜索几秒起步,**一次就爆掉整个预算**。这就是 §6 预取不是优化而是必须的量化理由:把 Sabre 挪出实时链路,让 agent 开口时读缓存。
+
+### 5.3 Token 铸造:key 绝不进浏览器
+
+```python
+@app.get("/api/voice-token")
+async def voice_token():
+    async with httpx.AsyncClient() as c:
+        r = await c.post(
+            f"{VB_URL}/api/v1/token",
+            headers={"X-API-Key": VB_API_KEY},   # 只存在于服务端
+            json={"participant_name": "Web User"},
+        )
+    d = r.json()
+    return {"rtc_url": d["rtc_url"], "token": d["token"], "expires_in": d["expires_in"]}
+```
+
+只回 `rtc_url` / `token` / `expires_in`,不透传平台的其它字段。token 过期 → 前端重新铸一个再连。
+
+### 5.4 连接状态机与重连
+
+`idle → connecting → connected → disconnected`
+
+```js
+const delaysMs = [250, 500, 1000, 2000];   // 指数退避
+for (const delay of delaysMs) {
+  await new Promise(r => setTimeout(r, delay));
+  room = await connectOnce();
+}
+```
+
+连接必须由**用户手势**触发(Start 按钮)—— 否则浏览器大概率拦掉音频播放。这条在 demo 现场会咬人。
+
+### 5.5 工具执行的三道保险
+
+```python
+async def run_tool_safely(name, args):
+    if name not in ALLOWLIST:      raise ToolError("not_allowed")
+    if circuit_open(name):         raise ToolError("circuit_open")
+    return await asyncio.wait_for(dispatch(name, args), timeout=2.0)
+```
+
+| 保险 | 参数 | 为什么 |
+|---|---|---|
+| 超时 | 2000ms | 语音里没有"转圈"这回事,卡住就是死寂 |
+| 熔断 | 连续 3 次失败 → 打开 10s | 挂掉的 Sabre 不该拖垮每一轮对话 |
+| 允许列表 | 白名单 + schema 校验 | 模型不能凭空调出没声明的工具 |
+| 幂等 | 按 call id 去重 | **`pay` 必须有** —— 重连重放不能付两次款 |
+
+超时触发时给 agent 一个**结构化失败**(`{"error": "timeout"}`)而不是抛异常 —— 让它能开口说"航班查询有点慢,我先说酒店",而不是整轮哑掉。这和 §8 的降级表是同一件事在不同层的表达。
+
+### 5.6 data channel:agent 驱动前端
+
+结构化消息走 data channel,不走音频:
+
+```json
+{ "type": "client_action", "action": "update_map",
+  "payload": { "route": ["SFO", "DFW"] }, "id": "action_123" }
+```
+
+前端收到后:**允许列表**过滤 action、校验 payload 形状、按 `id` 幂等。
+
+这正好是 §3 里 `update_map` 的落地方式 —— 但注意我们目前的设计是 **SSE**(§10 待定项)。如果最终走 VB webhook 模型,SSE 仍然是对的;只有在直连模型下才需要改用 data channel。**别两套都建。**
+
+### 5.7 该记的指标
+
+连接失败率 · 端到端延迟 · 工具错误率 · 重连频率 · 状态迁移日志(`listening → thinking → speaking → ended`)。
+
+外加限流:`/api/voice-token` 要限流(成本 + 滥用),单通话时长要封顶。黑客松环境下这条优先级低,但 token 端点裸奔一晚上账单会很难看。
+
+---
+
+## 6. 关键时序:一次完整交互
 
 ```
 用户上传世界杯截图
@@ -132,7 +239,7 @@ Agent 完全不知道输入是说的还是打的。好处:
 
 ---
 
-## 6. 目录结构
+## 7. 目录结构
 
 ```
 backend/
@@ -157,7 +264,7 @@ frontend/              Next.js
 
 ---
 
-## 7. 降级路径
+## 8. 降级路径
 
 | 挂掉 | 降级 | 优先级 |
 |---|---|---|
@@ -169,7 +276,7 @@ frontend/              Next.js
 
 ---
 
-## 8. 开工前必须验证的三件事 ⚠️
+## 9. 开工前必须验证的三件事 ⚠️
 
 **任何一件失败,这份架构都要改。现在改还来得及。**
 
@@ -185,7 +292,7 @@ frontend/              Next.js
 
 ---
 
-## 9. 待定 / 需要决策
+## 10. 待定 / 需要决策
 
 - **Agent SDK vs 裸 `anthropic` SDK** —— Agent SDK 自带 Claude Code harness(Read/Write/Bash 等),我们一个都不需要,得显式关掉。换来的是 agent loop、session、流式消息、`can_use_tool` 权限钩子。我判断值,但这是可以推翻的决定。
 - **模型选择** —— 语音场景延迟敏感,值得测 `claude-opus-4-8` 不同 `effort` 档位。

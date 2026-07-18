@@ -45,3 +45,6 @@ pnpm-debug.log*
 
 # ── Local agent/session state ──
 .claude/settings.local.json
+
+# ── Hackathon organizer material (do not redistribute) ──
+hackathon-2026/Kickoff*.pdf
