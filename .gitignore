@@ -1,0 +1,47 @@
+# ── Secrets ── never commit these
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+credentials.json
+
+# ── Python ──
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# ── Node / Next.js ──
+node_modules/
+.next/
+out/
+dist/
+build/
+*.tsbuildinfo
+.npm/
+
+# ── Env-ish local config ──
+.env.local
+.env.development.local
+.env.production.local
+
+# ── OS / editor ──
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+
+# ── Logs ──
+*.log
+npm-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# ── Local agent/session state ──
+.claude/settings.local.json
